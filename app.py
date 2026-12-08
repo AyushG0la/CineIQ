@@ -320,35 +320,7 @@ def discover_page() -> None:
                 watch_panel(rec.movie, f"r{rec.movie.id}")
 
 
-# ------------------------------------------------------------------ about page
-def about_page() -> None:
-    st.title("How CineIQ works")
-    st.markdown(
-        """
-**1. Understand each movie.** Plot, genres, themes, director and cast become one text, which a
-Sentence-Transformer model converts into a 384-number *embedding*. Similar meaning means nearby vectors.
-
-**2. Compare with metadata.** Genres and themes use Jaccard overlap, cast an overlap coefficient, director an
-exact match, and release year a distance score. The final score is a weighted blend you can tune.
-
-**3. Diversify.** Franchise de-duplication keeps one movie per series.
-
-**4. Ask CineIQ.** Your sentence is turned into filters (reference movies, moods, genres, language, years,
-things to avoid). A built-in parser handles the common phrasings, and an optional AI assistant can read
-looser wording and double-check suggestions. Movies are ranked by similarity to your reference movie *and* to the mood, then
-penalised if their plot suggests what you wanted to avoid.
-
-**Honest limits.** The data has plots and keywords but not endings, so “no sad ending” is an estimate from
-plot words, genre and (optionally) Claude's own knowledge of the film. It is a strong hint, not a guarantee.
-
-**5. Where to watch.** Streaming, free, rent and buy options come from TMDB's watch-provider data, which is
-supplied by JustWatch, for the country you pick in the sidebar.
-        """
-    )
-
-
-PAGES = {"Ask CineIQ": ask_page, "Discover": discover_page, "Browse": browse_page,
-         "How it works": about_page}
+PAGES = {"Ask CineIQ": ask_page, "Discover": discover_page, "Browse": browse_page}
 page = st.sidebar.radio("Page", list(PAGES), label_visibility="collapsed")
 st.sidebar.selectbox("Watch in", list(REGIONS), key="region", format_func=lambda c: REGIONS[c])
 if embedder_notice:  # details go to the owner (admin app); visitors just get an honest one-liner

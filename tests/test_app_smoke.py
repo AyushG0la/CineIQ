@@ -151,6 +151,6 @@ def test_public_site_shows_tmdb_and_justwatch_credit(app):
     assert "TMDB" in text and "not endorsed or certified by TMDB" in text and "JustWatch" in text
 
 
-def test_how_it_works_page(app):
+def test_public_site_has_three_pages_and_no_how_it_works(app):
     app.run()
-    go(app, "How it works")
+    assert list(app.sidebar.radio[0].options) == ["Ask CineIQ", "Discover", "Browse"]
