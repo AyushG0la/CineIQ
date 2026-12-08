@@ -1,0 +1,9 @@
+[theme]
+base = "dark"
+primaryColor = "#F5B301"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

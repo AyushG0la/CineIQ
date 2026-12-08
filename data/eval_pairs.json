@@ -1,0 +1,14 @@
+{
+  "Inception": ["Interstellar", "The Prestige", "Memento", "Shutter Island", "The Matrix", "Eternal Sunshine of the Spotless Mind"],
+  "Interstellar": ["Inception", "Arrival", "Blade Runner 2049", "Dune", "Avatar"],
+  "The Dark Knight": ["Joker", "Se7en", "Batman Begins", "The Departed", "Gladiator"],
+  "Parasite": ["Memories of Murder", "Oldboy", "Gone Girl", "Knives Out", "Get Out"],
+  "Spirited Away": ["Princess Mononoke", "My Neighbor Totoro", "Pan's Labyrinth", "Your Name", "Coco"],
+  "Toy Story": ["Finding Nemo", "Up", "Inside Out", "Shrek", "Coco", "How to Train Your Dragon"],
+  "Se7en": ["Zodiac", "The Silence of the Lambs", "Gone Girl", "Memories of Murder", "Prisoners", "Fight Club"],
+  "The Godfather": ["Goodfellas", "The Departed", "Pulp Fiction", "Gangs of Wasseypur", "Taxi Driver"],
+  "Blade Runner 2049": ["Arrival", "Dune", "Interstellar", "The Matrix", "Alien"],
+  "Dangal": ["Lagaan", "3 Idiots", "Taare Zameen Par", "Swades", "Gully Boy"],
+  "Jurassic Park": ["Jaws", "E.T. the Extra-Terrestrial", "Back to the Future", "Avatar", "Aliens"],
+  "Whiplash": ["La La Land", "Gully Boy", "Moneyball", "The Social Network"]
+}
