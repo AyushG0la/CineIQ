@@ -61,6 +61,7 @@ class HybridRecommender(Recommender):
         weights: Weights | None = None,
         one_per_franchise: bool = True,
         exclude_seed_franchise: bool = True,
+        media_type: str | None = None,
         **_ignored,
     ) -> list[Recommendation]:
         if movie_id not in self._row:
@@ -71,7 +72,11 @@ class HybridRecommender(Recommender):
         seed_feat = self._features[movie_id]
 
         cos = self._matrix @ self._matrix[seed_row]
-        cand_rows = [i for i in range(len(self._ids)) if i != seed_row]
+        cand_rows = [
+            i
+            for i in range(len(self._ids))
+            if i != seed_row and (media_type is None or self._movies[self._ids[i]].media_type == media_type)
+        ]
         if not cand_rows:
             return []
 

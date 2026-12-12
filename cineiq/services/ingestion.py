@@ -23,14 +23,27 @@ class IngestResult:
         self.errors += other.errors
 
 
+def year_filters(year: int, media_type: str, min_votes: int) -> dict:
+    """TMDB discover filters for titles first released / aired in one calendar year."""
+    field_ = "first_air_date" if media_type == "series" else "primary_release_date"
+    return {
+        f"{field_}.gte": f"{year}-01-01",
+        f"{field_}.lte": f"{year}-12-31",
+        "vote_count.gte": min_votes,
+    }
+
+
 class Ingestor:
     def __init__(self, repo: MovieRepository, client: TMDBClient) -> None:
         self.repo = repo
         self.client = client
 
     def ingest_tmdb_id(self, tmdb_id: int) -> tuple[int, bool, bool]:
-        """Fetch one movie. Returns (local_id, created, flagged)."""
-        movie = TMDBClient.parse_movie(self.client.get_movie(tmdb_id))
+        """Fetch one movie or series (a negative id is a series). Returns (local_id, created, flagged)."""
+        if tmdb_id < 0:
+            movie = TMDBClient.parse_series(self.client.get_series(tmdb_id))
+        else:
+            movie = TMDBClient.parse_movie(self.client.get_movie(tmdb_id))
         created = self.repo.find_existing(movie) is None
         local_id = self.repo.upsert(movie)
         reasons = validate_movie(movie)
@@ -59,14 +72,19 @@ class Ingestor:
         start_page: int = 1,
         skip_existing: bool = True,
         progress: Callable[[int, IngestResult], None] | None = None,
+        media_type: str = "movie",
         **filters,
     ) -> IngestResult:
-        """Import `pages` pages (20 movies each) from TMDB discover. Already-stored movies are skipped,
-        so an interrupted run can simply be started again."""
+        """Import `pages` pages (20 titles each) from TMDB discover (movies, or series with
+        media_type="series"). Already-stored titles are skipped, so an interrupted run can simply be started again."""
         res = IngestResult()
+        series = media_type == "series"
         for page in range(start_page, start_page + pages):
             try:
-                ids = [r["id"] for r in self.client.discover(page, **filters)]
+                if series:
+                    ids = [-r["id"] for r in self.client.discover_series(page, **filters)]  # stored as negative
+                else:
+                    ids = [r["id"] for r in self.client.discover(page, **filters)]
             except TMDBError as exc:
                 res.errors.append(f"discover page {page}: {exc}")
                 break
@@ -79,6 +97,35 @@ class Ingestor:
             if progress:
                 progress(page, res)
         return res
+
+    def ingest_years(
+        self,
+        from_year: int,
+        to_year: int,
+        movie_pages: int = 25,
+        series_pages: int = 10,
+        min_votes: int = 15,
+        progress: Callable[[str, int, int, IngestResult], None] | None = None,
+    ) -> IngestResult:
+        """Import the most-voted movies and series of every year from `from_year` to `to_year`.
+
+        `movie_pages` / `series_pages` are pages of 20 titles per year (0 skips that kind).
+        Restartable: titles already stored are skipped.
+        """
+        if from_year > to_year:
+            raise ValueError("from_year must not be after to_year")
+        total = IngestResult()
+        for year in range(from_year, to_year + 1):
+            for kind, pages in (("movie", movie_pages), ("series", series_pages)):
+                if pages <= 0:
+                    continue
+                res = self.ingest_discover(
+                    pages, media_type=kind, **year_filters(year, kind, min_votes)
+                )
+                total.merge(res)
+                if progress:
+                    progress(kind, year, pages, res)
+        return total
 
     def refresh_details(
         self, progress: Callable[[int, int], None] | None = None, limit: int | None = None

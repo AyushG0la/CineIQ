@@ -105,7 +105,7 @@ def test_admin_correct_password_shows_dashboard(admin):
     sign_in(admin, PASSWORD)
     assert not admin.exception
     labels = [m.label for m in admin.metric]
-    assert labels == ["Movies", "Need review", "Missing poster", "Embedded", "From TMDB"]
+    assert labels == ["Titles", "Need review", "Missing poster", "Embedded", "From TMDB", "Series"]
     assert [t.label for t in admin.tabs] == ["Review queue", "Duplicates", "Add from TMDB", "Tools"]
 
 

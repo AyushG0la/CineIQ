@@ -36,7 +36,7 @@ def test_landing_page_is_ask_cineiq(app):
 def test_ask_page_answers_a_natural_language_request(app):
     app.run()
     app.text_input(key="ask_query").set_value("Dangal but not with a sad ending")
-    [b for b in app.button if b.label == "Find movies"][0].click().run()
+    [b for b in app.button if b.label == "Find something to watch"][0].click().run()
     assert not app.exception
     understood = [m.value for m in app.markdown if "I understood" in m.value]
     assert understood and "like Dangal" in understood[0] and "avoid: sad ending" in understood[0]
@@ -111,7 +111,7 @@ def test_browse_page_lists_movies_with_filters(app):
     go(app, "Browse")
     app.multiselect[0].set_value(["Comedy"]).run()
     assert not app.exception
-    assert any("matching movies" in c.value for c in app.caption)
+    assert any("matching titles" in c.value for c in app.caption)
 
 
 def test_discover_search_shows_recommendations(app):

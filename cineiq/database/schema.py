@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS movies (
     popularity      REAL,
     poster_path     TEXT,
     language        TEXT NOT NULL DEFAULT '',
+    media_type      TEXT NOT NULL DEFAULT 'movie',
+    seasons         INTEGER,
+    episodes        INTEGER,
     source          TEXT NOT NULL DEFAULT 'seed',
     needs_review    INTEGER NOT NULL DEFAULT 0,
     review_reason   TEXT NOT NULL DEFAULT '',
@@ -59,6 +62,9 @@ END;
 MIGRATIONS = {
     "vote_count": "ALTER TABLE movies ADD COLUMN vote_count INTEGER",
     "language": "ALTER TABLE movies ADD COLUMN language TEXT NOT NULL DEFAULT ''",
+    "media_type": "ALTER TABLE movies ADD COLUMN media_type TEXT NOT NULL DEFAULT 'movie'",
+    "seasons": "ALTER TABLE movies ADD COLUMN seasons INTEGER",
+    "episodes": "ALTER TABLE movies ADD COLUMN episodes INTEGER",
 }
 
 
@@ -68,4 +74,6 @@ def init_schema(conn: sqlite3.Connection) -> None:
     for column, ddl in MIGRATIONS.items():
         if column not in existing:
             conn.execute(ddl)
+    # Created after the migrations so databases from older versions get the column first.
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_movies_media ON movies (media_type)")
     conn.commit()

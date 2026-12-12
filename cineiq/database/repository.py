@@ -51,6 +51,9 @@ def _row_to_movie(r: sqlite3.Row) -> Movie:
         popularity=r["popularity"],
         poster_path=r["poster_path"],
         language=r["language"] or "",
+        media_type=r["media_type"] or "movie",
+        seasons=r["seasons"],
+        episodes=r["episodes"],
         source=r["source"],
         needs_review=bool(r["needs_review"]),
         review_reason=r["review_reason"] or "",
@@ -74,6 +77,9 @@ def _movie_to_params(m: Movie) -> dict:
         "popularity": m.popularity,
         "poster_path": m.poster_path,
         "language": m.language or "",
+        "media_type": m.media_type or "movie",
+        "seasons": m.seasons,
+        "episodes": m.episodes,
         "source": m.source,
         "needs_review": int(m.needs_review),
         "review_reason": m.review_reason or "",
@@ -130,8 +136,8 @@ class MovieRepository:
             if row is None:
                 row = self._conn.execute(
                     "SELECT * FROM movies WHERE title = ? COLLATE NOCASE AND year IS ? "
-                    "AND (tmdb_id IS NULL OR tmdb_id IS ?)",
-                    (m.title.strip(), m.year, m.tmdb_id),
+                    "AND media_type = ? AND (tmdb_id IS NULL OR tmdb_id IS ?)",
+                    (m.title.strip(), m.year, m.media_type or "movie", m.tmdb_id),
                 ).fetchone()
         return _row_to_movie(row) if row else None
 
@@ -158,6 +164,7 @@ class MovieRepository:
         languages: Sequence[str] = (),
         year_min: int | None = None,
         year_max: int | None = None,
+        media_type: str | None = None,
         sort: str = "popularity",
         limit: int = 24,
         offset: int = 0,
@@ -171,6 +178,9 @@ class MovieRepository:
         if languages:
             where.append("language IN (" + ",".join("?" * len(languages)) + ")")
             params += list(languages)
+        if media_type:
+            where.append("media_type = ?")
+            params.append(media_type)
         if year_min is not None:
             where.append("year >= ?")
             params.append(year_min)
@@ -194,19 +204,31 @@ class MovieRepository:
             ).fetchall()
         return [_row_to_movie(r) for r in rows], total
 
-    def genre_counts(self) -> dict[str, int]:
+    def count_by_type(self) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute("SELECT media_type, COUNT(*) FROM movies GROUP BY media_type").fetchall()
+        return {r[0]: r[1] for r in rows}
+
+    def genre_counts(self, media_type: str | None = None) -> dict[str, int]:
         counts: dict[str, int] = {}
         with self._lock:
-            rows = self._conn.execute("SELECT genres FROM movies").fetchall()
+            if media_type:
+                rows = self._conn.execute(
+                    "SELECT genres FROM movies WHERE media_type = ?", (media_type,)
+                ).fetchall()
+            else:
+                rows = self._conn.execute("SELECT genres FROM movies").fetchall()
         for r in rows:
             for g in json.loads(r[0] or "[]"):
                 counts[g] = counts.get(g, 0) + 1
         return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
-    def language_counts(self) -> dict[str, int]:
+    def language_counts(self, media_type: str | None = None) -> dict[str, int]:
+        extra, args = (" AND media_type = ?", (media_type,)) if media_type else ("", ())
         with self._lock:
             rows = self._conn.execute(
-                "SELECT language, COUNT(*) FROM movies WHERE language != '' GROUP BY language ORDER BY 2 DESC"
+                f"SELECT language, COUNT(*) FROM movies WHERE language != ''{extra} GROUP BY language ORDER BY 2 DESC",
+                args,
             ).fetchall()
         return {r[0]: r[1] for r in rows}
 
@@ -220,10 +242,11 @@ class MovieRepository:
                 cur = self._conn.execute(
                     "INSERT INTO movies (tmdb_id, title, year, overview, genres, keywords, cast_names, "
                     "director, collection_id, collection_name, vote_average, vote_count, popularity, "
-                    "poster_path, language, source, needs_review, review_reason) VALUES (:tmdb_id, :title, "
+                    "poster_path, language, media_type, seasons, episodes, source, needs_review, review_reason) "
+                    "VALUES (:tmdb_id, :title, "
                     ":year, :overview, :genres, :keywords, :cast_names, :director, :collection_id, "
                     ":collection_name, :vote_average, :vote_count, :popularity, :poster_path, :language, "
-                    ":source, :needs_review, :review_reason)",
+                    ":media_type, :seasons, :episodes, :source, :needs_review, :review_reason)",
                     params,
                 )
                 self._conn.commit()
@@ -232,7 +255,7 @@ class MovieRepository:
             old = self._conn.execute("SELECT * FROM movies WHERE id = ?", (existing.id,)).fetchone()
             params["id"] = existing.id
             # Never lose information we already have: a partial record must not blank these out.
-            for field_name in ("tmdb_id", "vote_count"):
+            for field_name in ("tmdb_id", "vote_count", "seasons", "episodes"):
                 if params[field_name] is None:
                     params[field_name] = old[field_name]
             if not params["language"]:
@@ -243,8 +266,8 @@ class MovieRepository:
                 "genres=:genres, keywords=:keywords, cast_names=:cast_names, director=:director, "
                 "collection_id=:collection_id, collection_name=:collection_name, "
                 "vote_average=:vote_average, vote_count=:vote_count, popularity=:popularity, "
-                "poster_path=:poster_path, language=:language, "
-                "source=:source, needs_review=:needs_review, review_reason=:review_reason "
+                "poster_path=:poster_path, language=:language, media_type=:media_type, "
+                "seasons=:seasons, episodes=:episodes, source=:source, needs_review=:needs_review, review_reason=:review_reason "
                 "WHERE id=:id",
                 params,
             )
@@ -343,10 +366,10 @@ class MovieRepository:
         return [_row_to_movie(r) for r in rows]
 
     def find_duplicates(self) -> list[list[Movie]]:
-        """Groups of movies with the same normalized title and years within 1 of each other."""
-        groups: dict[str, list[Movie]] = {}
+        """Groups of movies (or of series) with the same normalized title and years within 1 of each other."""
+        groups: dict[tuple[str, str], list[Movie]] = {}
         for m in self.all_movies():
-            groups.setdefault(normalize_title(m.title), []).append(m)
+            groups.setdefault((normalize_title(m.title), m.media_type), []).append(m)
         out: list[list[Movie]] = []
         for items in groups.values():
             if len(items) < 2:
@@ -399,4 +422,5 @@ class MovieRepository:
                     "SELECT COUNT(*) FROM movies WHERE embedding IS NOT NULL"
                 ).fetchone()[0],
                 "from_tmdb": c.execute("SELECT COUNT(*) FROM movies WHERE source='tmdb'").fetchone()[0],
+                "series": c.execute("SELECT COUNT(*) FROM movies WHERE media_type='series'").fetchone()[0],
             }

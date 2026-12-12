@@ -29,6 +29,16 @@ _LANG = {
     ),
     "Pan's Labyrinth": "es",
     "Amélie": "fr",
+    **dict.fromkeys(
+        ["Sacred Games", "Mirzapur", "The Family Man", "Panchayat", "Scam 1992", "Delhi Crime",
+         "Kota Factory", "Gullak", "Asur", "Made in Heaven"],
+        "hi",
+    ),
+    "Money Heist": "es",
+    "Dark": "de",
+    "Squid Game": "ko",
+    "Lupin": "fr",
+    **dict.fromkeys(["Attack on Titan", "Death Note"], "ja"),
 }
 
 
@@ -36,7 +46,7 @@ def _items(s: str) -> list[str]:
     return [x.strip() for x in s.split(";") if x.strip()]
 
 
-def parse_seed_line(line: str) -> Movie:
+def parse_seed_line(line: str, media_type: str = "movie") -> Movie:
     parts = [p.strip() for p in line.split("|")]
     if len(parts) != N_FIELDS:
         raise ValueError(f"expected {N_FIELDS} fields, got {len(parts)}: {line[:60]!r}")
@@ -51,16 +61,17 @@ def parse_seed_line(line: str) -> Movie:
         collection_name=collection or None,
         overview=overview,
         language=_LANG.get(title, "en"),
+        media_type=media_type,
         source="seed",
     )
 
 
-def read_seed(path: Path) -> list[Movie]:
+def read_seed(path: Path, media_type: str = "movie") -> list[Movie]:
     movies = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
-            movies.append(parse_seed_line(line))
+            movies.append(parse_seed_line(line, media_type))
     return movies
 
 
@@ -69,8 +80,15 @@ def backfill_seed_languages(repo: MovieRepository, path: Path) -> int:
     return sum(repo.fill_missing_language(m.title, m.year, m.language) for m in read_seed(path))
 
 
-def load_seed(repo: MovieRepository, path: Path) -> int:
-    movies = read_seed(path)
+def load_seed(repo: MovieRepository, path: Path, media_type: str = "movie") -> int:
+    movies = read_seed(path, media_type)
     for m in movies:
         repo.upsert(m)
     return len(movies)
+
+
+def load_seed_series(repo: MovieRepository, path: Path) -> int:
+    """Starter series. Only loaded while the catalog has no series at all (so it never fights a TMDB import)."""
+    if repo.count_by_type().get("series", 0) or not path.exists():
+        return 0
+    return load_seed(repo, path, "series")

@@ -68,13 +68,14 @@ def dashboard() -> None:
     stale = len(repo.tmdb_ids_missing_details())
     if stale:
         st.warning(
-            f"{stale} imported movies are missing language / vote data, so language filters skip them. "
+            f"{stale} imported titles are missing language / vote data, so language filters skip them. "
             "Run `.\\refresh.ps1` once."
         )
 
     s = repo.stats()
-    c = st.columns(5)
-    c[0].metric("Movies", s["total"])
+    c = st.columns(6)
+    c[0].metric("Titles", s["total"])
+    c[5].metric("Series", s["series"])
     c[1].metric("Need review", s["needs_review"])
     c[2].metric("Missing poster", s["missing_poster"])
     c[3].metric("Embedded", f"{s['with_embedding']}/{s['total']}")
@@ -93,7 +94,7 @@ def dashboard() -> None:
                 if a.button("Mark resolved", key=f"ok{m.id}"):
                     repo.clear_flag(m.id)
                     st.rerun()
-                if b.button("Delete movie", key=f"del{m.id}"):
+                if b.button("Delete title", key=f"del{m.id}"):
                     repo.delete(m.id)
                     service.invalidate()
                     st.rerun()
@@ -109,12 +110,14 @@ def dashboard() -> None:
 
     with tab_tmdb:
         if not service.tmdb_enabled:
-            st.info("Add `TMDB_API_KEY` to `.streamlit/secrets.toml` to search TMDB and import movies.")
+            st.info("Add `TMDB_API_KEY` to `.streamlit/secrets.toml` to search TMDB and import movies and series.")
         else:
+            kind = st.radio("Look for", ["all", "movie", "series"], horizontal=True, key="tmdb_kind",
+                            format_func={"all": "Movies & series", "movie": "Movies", "series": "Series"}.get)
             q = st.text_input("Search TMDB", key="tmdb_q")
             if q:
                 try:
-                    for cand in service.search_tmdb(q)[:8]:
+                    for cand in service.search_tmdb(q, kind)[:8]:
                         a, b = st.columns([5, 1])
                         a.write(f"**{cand.label}** (popularity {cand.popularity:.0f})")
                         a.caption((cand.overview[:160] + "…") if cand.overview else "no overview")
@@ -127,9 +130,9 @@ def dashboard() -> None:
                     st.error(str(exc))
 
     with tab_tools:
-        if st.button("Rebuild embeddings for movies that need them"):
+        if st.button("Rebuild embeddings for titles that need them"):
             n = service.ensure_embeddings()
-            st.success(f"Embedded {n} movie(s).")
+            st.success(f"Embedded {n} title(s).")
         st.caption(f"Embedding model in use: `{service.embedder.name}`")
 
 

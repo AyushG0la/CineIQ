@@ -31,6 +31,12 @@ EXAMPLES: tuple[str, ...] = (
     "heartwarming animated movie",
     "Hollywood action movies after 2015",
     "epic fantasy adventure",
+    "binge-worthy crime series",
+    "feel good comedy series",
+    "web series like Mirzapur",
+    "series like Breaking Bad",
+    "mind-bending sci-fi series like Dark",
+    "Hindi web series after 2018",
 )
 
 

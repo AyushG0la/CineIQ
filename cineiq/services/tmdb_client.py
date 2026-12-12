@@ -13,6 +13,15 @@ class TMDBError(RuntimeError):
     pass
 
 
+# TMDB's TV genres include combined names ("Action & Adventure"); split them into the movie-style names
+# the rest of the app (filters, assistant, recommender) already uses.
+TV_GENRE_MAP: dict[str, list[str]] = {
+    "Action & Adventure": ["Action", "Adventure"],
+    "Sci-Fi & Fantasy": ["Science Fiction", "Fantasy"],
+    "War & Politics": ["War"],
+}
+
+
 class TMDBClient:
     BASE = "https://api.themoviedb.org/3"
 
@@ -88,6 +97,18 @@ class TMDBClient:
             params["year"] = year
         return self._get("/search/movie", **params).get("results", [])
 
+    def search_series(self, query: str, year: int | None = None, page: int = 1) -> list[dict]:
+        params: dict[str, Any] = {"query": query, "page": page, "include_adult": "false"}
+        if year:
+            params["first_air_date_year"] = year
+        return self._get("/search/tv", **params).get("results", [])
+
+    def discover_series(self, page: int = 1, **filters: Any) -> list[dict]:
+        """Like `discover`, for TV series (most-voted first)."""
+        params: dict[str, Any] = {"page": page, "include_adult": "false", "sort_by": "vote_count.desc"}
+        params.update(filters)
+        return self._get("/discover/tv", **params).get("results", [])
+
     def popular(self, page: int = 1) -> list[dict]:
         return self._get("/movie/popular", page=page).get("results", [])
 
@@ -104,9 +125,22 @@ class TMDBClient:
     def get_movie(self, tmdb_id: int) -> dict:
         return self._get(f"/movie/{tmdb_id}", append_to_response="credits,keywords")
 
+    def get_series(self, tmdb_id: int) -> dict:
+        return self._get(f"/tv/{abs(tmdb_id)}", append_to_response="aggregate_credits,keywords")
+
+    def get_title(self, stored_id: int) -> Movie:
+        """Fetch and parse by the id we store: negative = TV series, positive = movie."""
+        if stored_id < 0:
+            return self.parse_series(self.get_series(stored_id))
+        return self.parse_movie(self.get_movie(stored_id))
+
     def get_watch_providers(self, tmdb_id: int, region: str = "IN") -> WatchInfo:
-        """Where to watch in one country. Data comes from JustWatch (credit required by TMDB)."""
-        raw = self._get(f"/movie/{tmdb_id}/watch/providers").get("results", {})
+        """Where to watch in one country. Data comes from JustWatch (credit required by TMDB).
+
+        Accepts the id as stored: a negative id means a TV series.
+        """
+        kind = "tv" if tmdb_id < 0 else "movie"
+        raw = self._get(f"/{kind}/{abs(tmdb_id)}/watch/providers").get("results", {})
         return self.parse_watch_providers(raw, region)
 
     @staticmethod
@@ -127,6 +161,38 @@ class TMDBClient:
         )
 
     # --------------------------------------------------------------- parsing
+    @staticmethod
+    def parse_series(raw: dict) -> Movie:
+        first_air = (raw.get("first_air_date") or "")[:4]
+        credits = raw.get("aggregate_credits") or raw.get("credits") or {}
+        cast = [c["name"] for c in sorted(credits.get("cast", []), key=lambda c: c.get("order", 999))][:6]
+        kw = (raw.get("keywords") or {}).get("results", [])  # TV keywords come under "results"
+        creators = [c["name"] for c in raw.get("created_by", []) if c.get("name")]
+        genres: list[str] = []
+        for g in raw.get("genres", []):
+            for name in TV_GENRE_MAP.get(g["name"], [g["name"]]):
+                if name not in genres:
+                    genres.append(name)
+        return Movie(
+            title=(raw.get("name") or "").strip(),
+            year=int(first_air) if first_air.isdigit() else None,
+            overview=(raw.get("overview") or "").strip(),
+            genres=genres,
+            keywords=[k["name"] for k in kw][:12],
+            cast=cast,
+            director=", ".join(dict.fromkeys(creators)),  # for a series this is the creator(s)
+            tmdb_id=-int(raw["id"]) if raw.get("id") is not None else None,  # negated, see Movie docstring
+            vote_average=raw.get("vote_average"),
+            vote_count=raw.get("vote_count"),
+            popularity=raw.get("popularity"),
+            poster_path=raw.get("poster_path"),
+            language=raw.get("original_language") or "",
+            media_type="series",
+            seasons=raw.get("number_of_seasons"),
+            episodes=raw.get("number_of_episodes"),
+            source="tmdb",
+        )
+
     @staticmethod
     def parse_movie(raw: dict) -> Movie:
         release = (raw.get("release_date") or "")[:4]

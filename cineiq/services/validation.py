@@ -20,7 +20,7 @@ def validate_movie(m: Movie) -> list[str]:
         reasons.append("overview too short for good embeddings")
     if not m.genres:
         reasons.append("no genres")
-    if not m.director:
+    if not m.director and not m.is_series:  # many series (anime, Indian shows) have no listed creator
         reasons.append("no director")
     if m.source == "tmdb" and not m.poster_path:
         reasons.append("no poster")

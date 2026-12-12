@@ -79,6 +79,7 @@ def parse_reply(data: dict) -> SearchIntent:
         genres_exclude=_strings(data.get("genres_exclude"), {g.lower(): g for g in GENRES}),
         avoid=_strings(data.get("avoid"), {k: k for k in AVOID}),
         languages=langs,
+        media_type=data.get("media_type") if data.get("media_type") in ("movie", "series") else None,
         year_min=_year(data.get("year_min")),
         year_max=_year(data.get("year_max")),
         free_text=free.strip()[:200] if isinstance(free, str) else "",
@@ -86,7 +87,7 @@ def parse_reply(data: dict) -> SearchIntent:
     )
 
 
-PARSE_SYSTEM = f"""You turn a viewer's movie request into search filters. Reply with ONLY one JSON object, no prose.
+PARSE_SYSTEM = f"""You turn a viewer's movie or TV series request into search filters. Reply with ONLY one JSON object, no prose.
 
 Schema:
 {{"title_phrases": [movie titles the viewer names as a reference, max 3],
@@ -95,6 +96,7 @@ Schema:
  "genres_exclude": [same list; genres the viewer does NOT want],
  "avoid": [from: {", ".join(AVOID)}; things the viewer does not want, e.g. a sad ending -> sad_ending],
  "languages": [ISO 639-1 codes; Bollywood/Hindi -> "hi", Hollywood/English -> "en"],
+ "media_type": "movie" if they want films only, "series" if they want TV shows / web series only, else null,
  "year_min": integer or null, "year_max": integer or null,
  "free_text": a short plot/theme description if the viewer describes a story, else ""}}
 
@@ -164,7 +166,8 @@ class ClaudeAssistant:
             {
                 "request": query,
                 "candidates": [
-                    {"id": m.id, "title": m.title, "year": m.year, "overview": (m.overview or "")[:220]}
+                    {"id": m.id, "title": m.title, "year": m.year, "type": m.media_type,
+                     "overview": (m.overview or "")[:220]}
                     for m in candidates
                 ],
             },

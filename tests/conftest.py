@@ -1,5 +1,8 @@
+import os
 import sys
 from pathlib import Path
+
+os.environ["CINEIQ_IGNORE_SECRETS"] = "1"  # tests must not read the developer's real secrets.toml
 
 import pytest
 
@@ -9,7 +12,7 @@ from cineiq import config  # noqa: E402
 from cineiq.database.models import Movie  # noqa: E402
 from cineiq.database.repository import MovieRepository  # noqa: E402
 from cineiq.recommender import HashingEmbedder  # noqa: E402
-from cineiq.seed import load_seed  # noqa: E402
+from cineiq.seed import load_seed, load_seed_series  # noqa: E402
 from cineiq.services import MovieService  # noqa: E402
 
 
@@ -40,6 +43,7 @@ def embedder():
 @pytest.fixture
 def seeded_repo(repo):
     load_seed(repo, config.SEED_PATH)
+    load_seed_series(repo, config.SEED_SERIES_PATH)
     return repo
 
 

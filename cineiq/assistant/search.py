@@ -23,6 +23,7 @@ RISK_WEIGHT = 0.6
 SEED_CLASH = {"Horror": 0.30, "War": 0.15, "Western": 0.15, "Documentary": 0.15, "Animation": 0.10}
 NO_SHARED_GENRE_PENALTY = 0.25
 SAME_LANGUAGE_BONUS = 0.05
+SAME_TYPE_BONUS = 0.08  # "like Breaking Bad" lists series first, unless the viewer said "movies like ..."
 
 
 @dataclass
@@ -69,12 +70,17 @@ class AssistantSearch:
         return self.claude is not None and (self.limiter is None or self.limiter.can())
 
     # ---------------------------------------------------------------- titles
-    def find_title(self, phrase: str, import_from_tmdb: bool = False) -> Movie | None:
-        """Catalog lookup by title. Exact (normalized) match wins; a prefix match is accepted only if unique."""
+    def find_title(
+        self, phrase: str, import_from_tmdb: bool = False, media_type: str | None = None
+    ) -> Movie | None:
+        """Catalog lookup by title (movies and series). Exact (normalized) match wins; a prefix match is
+        accepted only if unique."""
         wanted = normalize_title(phrase)
         if len(wanted) < 2:
             return None
         found = self.service.repo.search(phrase, limit=8)
+        if media_type:
+            found = [m for m in found if m.media_type == media_type]
         exact = [m for m in found if normalize_title(m.title) == wanted]
         if exact:
             return max(exact, key=lambda m: m.vote_count or 0)
@@ -83,7 +89,10 @@ class AssistantSearch:
             return prefix[0]
         if import_from_tmdb and self.service.tmdb_enabled:
             try:
-                cands = [c for c in self.service.search_tmdb(phrase) if normalize_title(c.title) == wanted]
+                cands = [
+                    c for c in self.service.search_tmdb(phrase, media_type or "all")
+                    if normalize_title(c.title) == wanted
+                ]
                 if cands:
                     return self.service.add_from_tmdb(cands[0].tmdb_id)
             except TMDBError:
@@ -117,7 +126,7 @@ class AssistantSearch:
 
         # resolve referenced titles against the catalog (and TMDB, if configured)
         for phrase in intent.title_phrases:
-            movie = self.find_title(phrase, import_from_tmdb=True)
+            movie = self.find_title(phrase, import_from_tmdb=True, media_type=intent.media_type)
             if movie:
                 intent.seeds.append(movie)
             else:
@@ -125,12 +134,12 @@ class AssistantSearch:
         for phrase in intent.unresolved_titles:
             hint = "" if self.service.tmdb_enabled else " Adding new titles needs a TMDB key."
             notes.append(
-                f"I couldn't find a movie called “{phrase}”. Check the spelling, or describe what you want "
+                f"I couldn't find a movie or series called “{phrase}”. Check the spelling, or describe what you want "
                 f"(for example “romantic emotional Hindi movie”).{hint}"
             )
         has_signal = (
             intent.seeds or intent.moods or intent.genres_include or intent.languages
-            or intent.year_min or intent.year_max or intent.free_text
+            or intent.year_min or intent.year_max or intent.free_text or intent.media_type
         )
         if intent.unresolved_titles and not has_signal:
             # An unknown name carries no meaning. Embedding it would just match look-alike titles
@@ -162,6 +171,8 @@ class AssistantSearch:
                 continue
             genres = set(m.genres)
             if intent.genres_exclude and genres & set(intent.genres_exclude):
+                continue
+            if intent.media_type and m.media_type != intent.media_type:
                 continue
             if intent.languages and m.language not in intent.languages:
                 continue
@@ -215,6 +226,7 @@ class AssistantSearch:
         seed_movies = [x for x in intent.seeds if x.id in seed_ids]
         seed_genres = set().union(*(set(x.genres) for x in seed_movies)) if seed_movies else set()
         seed_lang = seed_movies[0].language if seed_movies else ""
+        seed_type = seed_movies[0].media_type if seed_movies else ""
 
         hits: list[Hit] = []
         removed = 0
@@ -236,6 +248,8 @@ class AssistantSearch:
                         s -= penalty
                 if seed_lang and not intent.languages and m.language == seed_lang:
                     s += SAME_LANGUAGE_BONUS
+                if seed_type and not intent.media_type and m.media_type == seed_type:
+                    s += SAME_TYPE_BONUS
             if intent.moods:
                 reasons.append("mood: " + ", ".join(MOODS[x].label for x in intent.moods if x in MOODS))
                 s += 0.08 * len(genres & boost) / max(len(boost), 1) * 3

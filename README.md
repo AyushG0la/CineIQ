@@ -56,7 +56,7 @@ Visitors' request text is sent to Anthropic when AI is on.
 **What "not with a sad ending" really does.** The database has plots and keywords, not endings. So the filter is
 an estimate from plot words (grief, death, tragedy...), genre and similarity to a "tragic story" description, and
 with AI on, Claude double-checks the top picks and removes clear misses (it is told to answer "unsure" rather than
-guess). It is a strong hint, not a guarantee; the "How it works" page explains this.
+guess). It is a strong hint, not a guarantee.
 
 ### Add posters and thousands of Hollywood + Bollywood movies (TMDB)
 The bundled starter catalog has no posters. Posters and the big catalog come from TMDB:
@@ -67,6 +67,8 @@ The bundled starter catalog has no posters. Posters and the big catalog come fro
    ```powershell
    .\ingest.ps1                                   # ~800 Hollywood + ~500 Bollywood, with posters
    .\ingest.ps1 -Hollywood 250 -Bollywood 100     # up to 5,000 + 2,000 (takes much longer)
+   .\ingest.ps1 -Hollywood 0 -Bollywood 0 -Series 10                       # TV series in 11 languages
+   .\ingest.ps1 -Hollywood 0 -Bollywood 0 -FromYear 2020 -ToYear 2026       # most-voted movies + series of each year
    ```
    The script asks for your key if `$env:TMDB_API_KEY` isn't set.
 3. Run `.\run.ps1` again.

@@ -8,6 +8,12 @@ LOGO_BASE = "https://image.tmdb.org/t/p/w92"
 
 @dataclass
 class Movie:
+    """A movie or a TV series (`media_type`). For a series, `director` holds the creator(s).
+
+    TMDB numbers movies and series separately (movie 1399 and series 1399 are different titles), so a series'
+    TMDB id is stored negated: -1399. `api_id` gives the real id to send to TMDB.
+    """
+
     title: str
     year: int | None = None
     overview: str = ""
@@ -23,10 +29,26 @@ class Movie:
     popularity: float | None = None
     poster_path: str | None = None
     language: str = ""  # TMDB original_language code: "en", "hi", "ko", ...
+    media_type: str = "movie"  # "movie" or "series"
+    seasons: int | None = None
+    episodes: int | None = None
     source: str = "seed"
     needs_review: bool = False
     review_reason: str = ""
     id: int | None = None
+
+    @property
+    def is_series(self) -> bool:
+        return self.media_type == "series"
+
+    @property
+    def api_id(self) -> int | None:
+        """The id TMDB knows this title by (series ids are stored negated, see the class docstring)."""
+        return abs(self.tmdb_id) if self.tmdb_id is not None else None
+
+    @property
+    def kind_label(self) -> str:
+        return "Series" if self.is_series else "Movie"
 
     @property
     def directors(self) -> list[str]:

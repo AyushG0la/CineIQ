@@ -24,10 +24,12 @@ class TMDBCandidate:
     overview: str
     popularity: float
     already_local: bool
+    media_type: str = "movie"  # for a series, tmdb_id is the negated id (see Movie)
 
     @property
     def label(self) -> str:
-        return f"{self.title} ({self.year})" if self.year else self.title
+        base = f"{self.title} ({self.year})" if self.year else self.title
+        return f"{base} · Series" if self.media_type == "series" else base
 
 
 class MovieService:
@@ -83,9 +85,10 @@ class MovieService:
         k: int = 10,
         weights: Weights | None = None,
         one_per_franchise: bool = True,
+        media_type: str | None = None,
     ) -> list[Recommendation]:
         return self.get_recommender().recommend(
-            movie_id, k=k, weights=weights, one_per_franchise=one_per_franchise
+            movie_id, k=k, weights=weights, one_per_franchise=one_per_franchise, media_type=media_type
         )
 
     # ------------------------------------------------------------------- TMDB
@@ -93,29 +96,40 @@ class MovieService:
     def tmdb_enabled(self) -> bool:
         return self.tmdb is not None
 
-    def search_tmdb(self, query: str) -> list[TMDBCandidate]:
-        """Multi-match disambiguation: exact title matches first, then by popularity."""
+    def search_tmdb(self, query: str, media_type: str = "movie") -> list[TMDBCandidate]:
+        """Multi-match disambiguation: exact title matches first, then by popularity.
+
+        `media_type` is "movie", "series" or "all" (both, merged).
+        """
         if self.tmdb is None:
             return []
         wanted = normalize_title(query)
         out: list[TMDBCandidate] = []
-        for raw in self.tmdb.search_movies(query):
-            release = (raw.get("release_date") or "")[:4]
-            probe = Movie(
-                title=raw.get("title") or "",
-                year=int(release) if release.isdigit() else None,
-                tmdb_id=raw.get("id"),
-            )
-            out.append(
-                TMDBCandidate(
-                    tmdb_id=raw["id"],
-                    title=probe.title,
-                    year=probe.year,
-                    overview=raw.get("overview") or "",
-                    popularity=float(raw.get("popularity") or 0.0),
-                    already_local=self.repo.find_existing(probe) is not None,
+        kinds = ("movie", "series") if media_type == "all" else (media_type,)
+        for kind in kinds:
+            series = kind == "series"
+            raws = self.tmdb.search_series(query) if series else self.tmdb.search_movies(query)
+            for raw in raws:
+                date = (raw.get("first_air_date") if series else raw.get("release_date")) or ""
+                title = (raw.get("name") if series else raw.get("title")) or ""
+                stored_id = -raw["id"] if series else raw["id"]
+                probe = Movie(
+                    title=title,
+                    year=int(date[:4]) if date[:4].isdigit() else None,
+                    tmdb_id=stored_id,
+                    media_type=kind,
                 )
-            )
+                out.append(
+                    TMDBCandidate(
+                        tmdb_id=stored_id,
+                        title=probe.title,
+                        year=probe.year,
+                        overview=raw.get("overview") or "",
+                        popularity=float(raw.get("popularity") or 0.0),
+                        already_local=self.repo.find_existing(probe) is not None,
+                        media_type=kind,
+                    )
+                )
         out.sort(key=lambda c: (normalize_title(c.title) != wanted, -c.popularity))
         return out
 
@@ -144,12 +158,19 @@ class MovieService:
     def _resolve_tmdb_id(self, movie: Movie) -> int | None:
         """Starter-catalog movies have no TMDB id yet: find it by title + year and remember it."""
         wanted = normalize_title(movie.title)
-        for raw in self.tmdb.search_movies(movie.title, year=movie.year):
-            release = (raw.get("release_date") or "")[:4]
-            same_year = movie.year is None or (release.isdigit() and abs(int(release) - movie.year) <= 1)
-            if same_year and normalize_title(raw.get("title") or "") == wanted:
-                self.repo.set_tmdb_id(movie.id, raw["id"])
-                return raw["id"]
+        series = movie.is_series
+        raws = (
+            self.tmdb.search_series(movie.title, year=movie.year)
+            if series
+            else self.tmdb.search_movies(movie.title, year=movie.year)
+        )
+        for raw in raws:
+            date = ((raw.get("first_air_date") if series else raw.get("release_date")) or "")[:4]
+            same_year = movie.year is None or (date.isdigit() and abs(int(date) - movie.year) <= 1)
+            if same_year and normalize_title((raw.get("name") if series else raw.get("title")) or "") == wanted:
+                stored_id = -raw["id"] if series else raw["id"]
+                self.repo.set_tmdb_id(movie.id, stored_id)
+                return stored_id
         return None
 
     def add_from_tmdb(self, tmdb_id: int) -> Movie:

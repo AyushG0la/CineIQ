@@ -21,6 +21,7 @@ class SearchIntent:
     genres_exclude: list[str] = field(default_factory=list)
     avoid: list[str] = field(default_factory=list)
     languages: list[str] = field(default_factory=list)
+    media_type: str | None = None  # "movie", "series", or None for both
     year_min: int | None = None
     year_max: int | None = None
     free_text: str = ""
@@ -37,7 +38,7 @@ class SearchIntent:
     def understood_anything(self) -> bool:
         return bool(
             self.title_phrases or self.moods or self.genres_include or self.genres_exclude or self.avoid
-            or self.languages or self.year_min or self.year_max or self.free_text
+            or self.languages or self.year_min or self.year_max or self.free_text or self.media_type
         )
 
 
@@ -48,7 +49,7 @@ _FILLERS = frozenset(
     "movie movies film films show me suggest recommend find give i want need to watch something anything a an "
     "some good best please can you like similar name called titled looking for is there any of kind type same "
     "it that one ones my us we are be would could should with about from but and or the in on at as so very "
-    "really too much more most ending ends end who what which".split()
+    "really too much more most ending ends end who what which series tv web episodes season seasons".split()
 )
 _MARKER_RE = re.compile(
     r"\b(?:but|however|except|although|though|yet|without|not|no|with|minus|that|which|where)\b|[,;]"
@@ -66,6 +67,12 @@ _HAPPY_RE = [(_pattern(p), p) for p in HAPPY_ENDING_PHRASES]
 _GENRE_TRIGGERS = [(_pattern(w), w, g) for w, g in sorted(GENRE_WORDS.items(), key=lambda kv: -len(kv[0]))]
 _LANG_TRIGGERS = [(_pattern(w), w, c) for w, c in sorted(LANGUAGE_WORDS.items(), key=lambda kv: -len(kv[0]))]
 
+_SERIES_RE = re.compile(
+    r"(?<!\w)(?:web ?series|tv series|tv shows?|tv|series|mini-?series|mini series|sitcoms?|shows"
+    r"|show(?!\s+(?:me|us|them|you|something|some|a|an|the)\b)|anime series|seasons?|episodes?"
+    r"|binge[- ]?worthy|binge)(?!\w)"
+)
+_MOVIE_RE = re.compile(r"(?<!\w)(?:movies?|films?)(?!\w)")
 _DECADE_RE = re.compile(r"(?<!\w)(?:(19|20)(\d)0s|'?(\d)0s)(?!\w)")
 _AFTER_RE = re.compile(r"\b(?:after|since|from|newer than|later than)\s+((?:19|20)\d{2})\b")
 _BEFORE_RE = re.compile(r"\b(?:before|older than|earlier than|until|till)\s+((?:19|20)\d{2})\b")
@@ -78,7 +85,7 @@ def _recognized(text: str) -> bool:
     triggers = (
         [p for _, p, _ in _MOOD_TRIGGERS] + [p for _, p, _ in _AVOID_TRIGGERS] + [p for p, _ in _HAPPY_RE]
         + [p for p, _, _ in _GENRE_TRIGGERS] + [p for p, _, _ in _LANG_TRIGGERS]
-        + [_DECADE_RE, _AFTER_RE, _BEFORE_RE, _RECENT_RE, _CLASSIC_RE]
+        + [_DECADE_RE, _AFTER_RE, _BEFORE_RE, _RECENT_RE, _CLASSIC_RE, _SERIES_RE]
     )
     return any(p.search(text) for p in triggers)
 
@@ -191,6 +198,7 @@ class RuleBasedParser:
         intent.genres_include = [g for g in intent.genres_include if g not in intent.genres_exclude]
 
         self._years(analysis, intent, today_year, matched)
+        self._media_type(analysis, intent, matched)
 
         leftover = analysis
         for pat in matched:
@@ -201,6 +209,17 @@ class RuleBasedParser:
         if not intent.understood_anything and query.strip():
             intent.free_text = query.strip()
         return intent
+
+    @staticmethod
+    def _media_type(text: str, intent: SearchIntent, matched: list) -> None:
+        """"series", "web series", "tv show" -> series; "movie", "film" -> movie. "not a series" flips it."""
+        wanted: set[str] = set()
+        for pat, kind, other in ((_SERIES_RE, "series", "movie"), (_MOVIE_RE, "movie", "series")):
+            for m in pat.finditer(text):
+                matched.append(pat)
+                wanted.add(other if negated(text, m.start()) else kind)
+        if len(wanted) == 1:  # both mentioned ("movies or series") means no restriction
+            intent.media_type = wanted.pop()
 
     @staticmethod
     def _years(text: str, intent: SearchIntent, today_year: int, matched: list) -> None:

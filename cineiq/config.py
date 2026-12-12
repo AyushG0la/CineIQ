@@ -9,6 +9,7 @@ DATA_DIR = ROOT / "data"
 
 DB_PATH = Path(os.environ.get("CINEIQ_DB", DATA_DIR / "cineiq.db"))
 SEED_PATH = DATA_DIR / "seed_movies.txt"
+SEED_SERIES_PATH = DATA_DIR / "seed_series.txt"
 EVAL_PATH = DATA_DIR / "eval_pairs.json"
 
 # "sbert" = Sentence-Transformers (real semantic embeddings)

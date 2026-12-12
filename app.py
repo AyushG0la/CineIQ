@@ -35,6 +35,7 @@ LABELS = {
     "embedding": "Plot & theme similarity", "genre": "Genre overlap", "director": "Same director",
     "cast": "Shared cast", "keyword": "Shared themes", "year": "Release-year closeness",
 }
+TYPE_CHOICES = {"all": "Movies & series", "movie": "Movies only", "series": "Series only"}
 REGIONS = {
     "IN": "India", "US": "United States", "GB": "United Kingdom", "CA": "Canada", "AU": "Australia",
     "AE": "UAE", "SG": "Singapore", "DE": "Germany", "FR": "France",
@@ -64,7 +65,22 @@ def poster(movie) -> None:
 
 def describe(m) -> str:
     who = f" — {m.director}" if m.director else ""
-    return f"{m.title} ({m.year}){who}" if m.year else f"{m.title}{who}"
+    kind = " · Series" if m.is_series else ""
+    return f"{m.title} ({m.year}){kind}{who}" if m.year else f"{m.title}{kind}{who}"
+
+
+def type_filter(label: str, key: str, container=st) -> str | None:
+    """Movies & series / Movies only / Series only  ->  None / "movie" / "series"."""
+    choice = container.radio(label, list(TYPE_CHOICES), format_func=TYPE_CHOICES.get, horizontal=True, key=key)
+    return None if choice == "all" else choice
+
+
+def kind_line(m) -> str:
+    """'Series · 5 seasons' (or empty for a movie), shown in the small grey line under the title."""
+    if not m.is_series:
+        return ""
+    seasons = f" · {m.seasons} season{'s' if m.seasons != 1 else ''}" if m.seasons else ""
+    return f"Series{seasons}"
 
 
 def region() -> str:
@@ -103,8 +119,10 @@ def movie_card(
     rating = f" · ★ {movie.vote_average:.1f}" if movie.vote_average else ""
     lang = LANGUAGE_NAMES.get(movie.language, "")
     match = f" · {int(round(score * 100))}% match" if score is not None else ""
+    kind = kind_line(movie)
     st.markdown(
-        f"<div class='meta'>{movie.year or ''}{rating}{match}{' · ' + html.escape(lang) if lang else ''}</div>",
+        f"<div class='meta'>{kind + ' · ' if kind else ''}{movie.year or ''}{rating}{match}"
+        f"{' · ' + html.escape(lang) if lang else ''}</div>",
         unsafe_allow_html=True,
     )
     if note:
@@ -113,7 +131,9 @@ def movie_card(
         if movie.genres:
             st.caption(" · ".join(movie.genres))
         if movie.director:
-            st.write(f"**Director:** {movie.director}")
+            st.write(f"**{'Created by' if movie.is_series else 'Director'}:** {movie.director}")
+        if movie.is_series and movie.episodes:
+            st.caption(f"{movie.episodes} episodes")
         st.write(movie.overview or "_no overview_")
         if reasons:
             st.caption("Why: " + "; ".join(reasons))
@@ -141,13 +161,13 @@ def sidebar_weights() -> Weights:
 # ------------------------------------------------------------------ ask page
 def ask_page() -> None:
     st.title("🎬 Ask CineIQ")
-    st.caption("Describe what you feel like watching. Mention a movie, a mood, a genre, a language, a decade, "
-               "or what you want to avoid.")
+    st.caption("Describe what you feel like watching: a movie or series you like, a mood, a genre, a language, "
+               "a decade, or what you want to avoid.")
 
     with st.form("ask", clear_on_submit=False):
         query = st.text_input("What are you in the mood for?", key="ask_query",
                               placeholder="e.g. Titanic but not with a sad ending")
-        submitted = st.form_submit_button("Find movies", type="primary")
+        submitted = st.form_submit_button("Find something to watch", type="primary")
     use_ai = assistant.claude is not None  # automatic: used when a key is configured, invisible otherwise
 
     # A new random set for every visit / page refresh; it stays put while you click around.
@@ -182,6 +202,7 @@ def ask_page() -> None:
         + [f"not {g}" for g in intent.genres_exclude]
         + [f"avoid: {a.replace('_', ' ')}" for a in intent.avoid]
         + [LANGUAGE_NAMES.get(c, c) for c in intent.languages]
+        + ([{"movie": "movies only", "series": "series only"}[intent.media_type]] if intent.media_type else [])
     )
     if intent.year_min or intent.year_max:
         chips.append(f"{intent.year_min or ''}–{intent.year_max or ''}")
@@ -192,7 +213,7 @@ def ask_page() -> None:
     for note in result.notes:
         st.caption(f"ℹ️ {note}")
     if result.removed_for_risk:
-        st.caption(f"{result.removed_for_risk} movies were left out because their plots suggest what you want to avoid.")
+        st.caption(f"{result.removed_for_risk} titles were left out because their plots suggest what you want to avoid.")
 
     if not result.hits:
         st.warning("No matches. Try fewer conditions or different words.")
@@ -206,8 +227,9 @@ def ask_page() -> None:
 # ---------------------------------------------------------------- browse page
 def browse_page() -> None:
     st.title("🎞️ Browse")
-    counts = service.repo.genre_counts()
-    lang_counts = service.repo.language_counts()
+    media = type_filter("Show", "browse_type")
+    counts = service.repo.genre_counts(media)
+    lang_counts = service.repo.language_counts(media)
 
     mood_keys = list(MOODS)
     mood = st.radio("Mood", ["Any"] + mood_keys, horizontal=True,
@@ -226,13 +248,13 @@ def browse_page() -> None:
     page_size = 20
     movies, total = service.repo.browse(
         genres=genres, languages=langs, year_min=y1 if y1 > 1900 else None,
-        year_max=y2 if y2 < 2026 else None, sort=sort, limit=500,
+        year_max=y2 if y2 < 2026 else None, media_type=media, sort=sort, limit=500,
     )
     if mood != "Any" and movies:  # order the filtered set by how well each movie fits the mood
         movies = _rank_by_mood(movies, mood)
     pages = max(1, -(-len(movies) // page_size))
     page = st.number_input("Page", 1, pages, 1) if pages > 1 else 1
-    st.caption(f"{total} matching movies" + (" (showing the best 500)" if total > 500 else ""))
+    st.caption(f"{total} matching titles" + (" (showing the best 500)" if total > 500 else ""))
     for col, m in grid(movies[(page - 1) * page_size : page * page_size]):
         with col:
             movie_card(m, f"b{m.id}")
@@ -255,17 +277,19 @@ def _rank_by_mood(movies, mood_key: str):
 # ---------------------------------------------------------------- discover page
 def discover_page() -> None:
     st.title("🎬 CineIQ")
-    st.caption("Pick a movie you like and get similar ones, ranked by plot meaning and metadata.")
+    st.caption("Pick a movie or series you like and get similar ones, ranked by plot meaning and metadata.")
 
     weights = sidebar_weights()
     k = st.sidebar.slider("Number of recommendations", 5, 20, 10)
-    one_per_franchise = st.sidebar.toggle("One movie per franchise", value=True)
+    one_per_franchise = st.sidebar.toggle("One title per franchise", value=True)
+    rec_type = type_filter("Recommend", "rec_type", st.sidebar)
 
-    st.text_input("Search a movie", key="query", placeholder="e.g. Inception, Parasite, Dangal, Toy Story")
+    st.text_input("Search a movie or series", key="query",
+                  placeholder="e.g. Inception, Dangal, Breaking Bad, Mirzapur")
     query = st.session_state.get("query", "").strip()
     if not query:
         st.write("Not sure where to start? Try one of these:")
-        picks = ["Inception", "Parasite", "Spirited Away", "Dangal", "The Godfather", "Toy Story"]
+        picks = ["Inception", "Parasite", "Breaking Bad", "Dangal", "Mirzapur", "Toy Story"]
         cols = st.columns(len(picks))
         for col, p in zip(cols, picks):
             col.button(p, use_container_width=True, on_click=lambda p=p: st.session_state.update(query=p))
@@ -287,8 +311,11 @@ def discover_page() -> None:
     with right:
         st.subheader(seed.label)
         st.markdown(f"<div class='meta'>{html.escape(' · '.join(seed.genres))}</div>", unsafe_allow_html=True)
+        if kind_line(seed):
+            st.markdown(f"<div class='meta'>{html.escape(kind_line(seed))}"
+                        f"{f' · {seed.episodes} episodes' if seed.episodes else ''}</div>", unsafe_allow_html=True)
         if seed.director:
-            st.write(f"**Director:** {seed.director}")
+            st.write(f"**{'Created by' if seed.is_series else 'Director'}:** {seed.director}")
         if seed.cast:
             st.write(f"**Cast:** {', '.join(seed.cast)}")
         st.write(seed.overview)
@@ -298,7 +325,9 @@ def discover_page() -> None:
     st.divider()
     st.subheader("Because you liked this")
     try:
-        recs = service.recommend(seed.id, k=k, weights=weights, one_per_franchise=one_per_franchise)
+        recs = service.recommend(
+            seed.id, k=k, weights=weights, one_per_franchise=one_per_franchise, media_type=rec_type
+        )
     except KeyError:
         st.error("Recommendations for this movie aren't ready yet. Please try another title.")
         return
@@ -307,8 +336,10 @@ def discover_page() -> None:
         with col:
             poster(rec.movie)
             st.markdown(f"**{rec.movie.title}**")
+            kind = kind_line(rec.movie)
             st.markdown(
-                f"<div class='meta'>{rec.movie.year or ''} · {int(round(rec.score * 100))}% match</div>",
+                f"<div class='meta'>{kind + ' · ' if kind else ''}{rec.movie.year or ''} · "
+                f"{int(round(rec.score * 100))}% match</div>",
                 unsafe_allow_html=True,
             )
             with st.expander("Why this?"):
